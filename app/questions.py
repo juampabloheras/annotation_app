@@ -22,11 +22,10 @@ QUESTIONS = [
         "key": "completeness",
         "title": "Completeness",
         "prompt": "How much of what the reference report states does the candidate reproduce?",
-        "note": ("Coverage only. Take the findings the reference actually reports and judge what share of them the "
-                 "candidate conveys; different wording still counts as reproduced. Whether a missing finding matters "
-                 "clinically belongs to Clinical safety and Overall score, and anything the candidate adds that is "
-                 "not in the reference belongs to Correctness. If the reference reports no abnormal finding, a "
-                 "candidate that also reports none is complete."),
+        "note": ("Assess the extent to which findings in the reference are covered by the candidate, regardless "
+                 "of differences in wording. Focus on finding coverage rather than correctness or the clinical "
+                 "significance of omissions, which are evaluated separately. If both reports describe no "
+                 "abnormal findings, consider the candidate complete."),
         "type": "likert",
         "scale": {
             1: ("None", "Reproduces none of the findings stated in the reference."),
