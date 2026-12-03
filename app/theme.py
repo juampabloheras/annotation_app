@@ -129,6 +129,8 @@ h1,h2,h3,h4,h5,h6{ letter-spacing:-.01em; }
 .cmp-head.sys{ background:var(--accent-bg); color:var(--accent-dark); border-bottom:1px solid var(--accent-bg-2); }
 .report-label{ font-size:11.5px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:var(--text-faint); margin:10px 0 2px; }
 .report-text{ font-size:15px; line-height:1.65; color:var(--text); white-space:pre-wrap; }
+.report-text .report-heading{ font:inherit; margin:.4em 0 0; }
+.report-text .report-heading:first-child{ margin-top:0; }
 .report-meta{ font-size:13px; color:var(--text-dim); line-height:1.5; }
 
 /* ---- linked sentences (hover highlighting) ---- */

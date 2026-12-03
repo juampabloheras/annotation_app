@@ -249,21 +249,66 @@ def _linked_html(text: str, spans: list[tuple[int, int, list[int]]]) -> str:
 def _link_spans(case: dict, side: str) -> dict[str, list[tuple[int, int, list[int]]]]:
     """{section: [(start, end, [link ids])]} for one side ("ref" or "cand") of the case's links."""
     by_section: dict[str, dict[tuple[int, int], list[int]]] = {}
-    report = case["reference" if side == "ref" else "candidate"]
     for i, link in enumerate(case.get("links") or []):
         loc = link[side]
         section, start, end = loc["section"], loc["start"], loc["end"]
-        # The sentence splitter can attach a Markdown heading to the first sentence below it.
-        heading = re.match(r"(?:\s*#{1,6}[ \t]+[^\n]*(?:\n|$))+\s*", report[section][start:end])
-        if heading:
-            start += heading.end()
         if start < end:
             by_section.setdefault(section, {}).setdefault((start, end), []).append(i)
     return {sec: [(a, b, ids) for (a, b), ids in d.items()] for sec, d in by_section.items()}
 
 
-def _report_text(text: str, spans: list[tuple[int, int, list[int]]] | None):
-    body = _linked_html(text, spans) if spans else _esc(text)
+_REPORT_HEADING = re.compile(
+    r"^ {0,3}(?P<markers>#{1,6})[ \t]+(?P<title>[^\r\n]+)(?:\r?\n|$)",
+    re.MULTILINE,
+)
+_REFERENCE_HEADING = re.compile(
+    _REPORT_HEADING.pattern
+    + r"|(?<!\S)(?P<label>EXAMINATION|EXAM|CLINICAL INDICATION|INDICATION|TECHNIQUE|"
+      r"COMPARISON|FINDINGS|IMPRESSION|MASS EFFECT\s*&\s*VENTRICLES|"
+      r"BRAIN\s*/\s*ENHANCEMENT|BRAIN|ENHANCEMENT|VASCULAR|"
+      r"EXTRA[- ]AXIAL|EXTRA[- ]CRANIAL):[ \t]*",
+    re.MULTILINE,
+)
+_CANDIDATE_LABEL = r"(?i:MASS EFFECT[ \t]*&[ \t]*VENTRICLES|BRAIN[ \t]*/[ \t]*ENHANCEMENT|Detected Study Type|Findings)"
+_CANDIDATE_HEADING = re.compile(
+    _REPORT_HEADING.pattern
+    + rf"|^[ \t]*(?P<candidate_label>\*\*{_CANDIDATE_LABEL}:?\*\*:?"
+      rf"|{_CANDIDATE_LABEL}(?::|(?=[ \t]*\r?$)))[ \t]*(?:\r?\n|$)?",
+    re.MULTILINE,
+)
+
+
+def _report_html(text: str, spans: list[tuple[int, int, list[int]]], *, reference: bool = False) -> str:
+    """Render section headings while keeping sentence link offsets in the original text."""
+    def body(start: int, end: int) -> str:
+        return _linked_html(text[start:end], [
+            (max(a, start) - start, min(b, end) - start, ids)
+            for a, b, ids in spans if a < end and b > start
+        ])
+
+    parts, start = [], 0
+    headings = _REFERENCE_HEADING if reference else _CANDIDATE_HEADING
+    for heading in headings.finditer(text):
+        parts.append(body(start, heading.start()))
+        if heading["markers"]:
+            level = len(heading["markers"])
+            title = re.sub(r"[ \t]+#+[ \t]*$", "", heading["title"]).strip()
+        elif not reference:
+            level = 3
+            title = heading["candidate_label"].replace("**", "")
+        else:
+            level = 3
+            title = heading["label"] + ":"
+        parts.append(f'<div class="report-heading" role="heading" aria-level="{level}">'
+                     f'<strong style="font-weight:700">{_esc(title)}</strong></div>')
+        start = heading.end()
+    parts.append(body(start, len(text)))
+    return "".join(parts)
+
+
+def _report_text(text: str, spans: list[tuple[int, int, list[int]]] | None, *, reference: bool = False):
+    # Keep Markdown from splitting the HTML block at blank lines in the report.
+    body = _report_html(text, spans or [], reference=reference).replace("\n", "&#10;")
     st.markdown(f'<div class="report-text">{body}</div>', unsafe_allow_html=True)
 
 
@@ -363,15 +408,15 @@ def _render_reference(ref: dict, header: bool = True, spans: dict | None = None)
     spans = spans or {}
     if ref.get("findings"):
         st.markdown('<div class="report-label">Findings</div>', unsafe_allow_html=True)
-        _report_text(ref["findings"], spans.get("findings"))
+        _report_text(ref["findings"], spans.get("findings"), reference=True)
     if ref.get("impression"):
         st.markdown('<div class="report-label">Impression</div>', unsafe_allow_html=True)
-        _report_text(ref["impression"], spans.get("impression"))
+        _report_text(ref["impression"], spans.get("impression"), reference=True)
     if not ref.get("findings") and not ref.get("impression") and (ref.get("text") or "").strip():
         # An unsectioned reference (typical of pathology) arrives as one `text` block, exactly like an
         # unsectioned candidate. Without this the reference panel rendered empty.
         st.markdown('<div class="report-label">Report</div>', unsafe_allow_html=True)
-        _report_text(ref["text"], spans.get("text"))
+        _report_text(ref["text"], spans.get("text"), reference=True)
 
 
 def _candidate_title(pos_in_study: int, n_in_study: int) -> str:
