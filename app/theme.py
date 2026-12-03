@@ -173,7 +173,11 @@ h1,h2,h3,h4,h5,h6{ letter-spacing:-.01em; }
   .question-help{ position:static; }
   .question-tooltip{ top:100%; left:0; }
 }
-.st-key-compact_ratings{ gap:.35rem; }
+.st-key-compact_ratings{ gap:.25rem; }
+.st-key-compact_ratings > *{ flex-shrink:0; }
+.st-key-compact_ratings .question-heading{ min-height:1.5rem; line-height:1.35; }
+.st-key-compact_ratings > [data-testid="stElementContainer"]:has(.question-heading){ min-height:2rem; }
+.st-key-compact_ratings [data-testid="stRadio"] label{ padding:4px 10px !important; }
 .st-key-compact_ratings .question-help{ position:static; }
 .st-key-compact_ratings .question-tooltip{
   inset:100% 0 auto; max-width:none; max-height:min(15rem, 35vh); overflow-y:auto;
