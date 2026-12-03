@@ -61,4 +61,5 @@ NON_RATER_EMAILS = {e.strip().lower() for e in os.environ.get("ANNOTATION_TEST_E
 ADMIN_EMAILS = {e.strip().lower() for e in os.environ.get("ANNOTATION_ADMIN_EMAILS", "").split(",") if e.strip()}
 
 # ---- signup form -----------------------------------------------------------
+DISABLE_SIGNUP = os.environ.get("ANNOTATION_DISABLE_SIGNUP") == "1"
 POSITIONS = ["Resident", "Attending / board-certified radiologist", "Other clinician", "Non-clinician"]

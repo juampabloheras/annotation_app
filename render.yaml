@@ -1,0 +1,13 @@
+services:
+  - type: pserv
+    name: brain-mri-annotation
+    runtime: docker
+    plan: starter
+    autoDeployTrigger: "off"
+    envVars:
+      - key: PORT
+        value: "8750"
+    disk:
+      name: study-data
+      mountPath: /var/data
+      sizeGB: 1

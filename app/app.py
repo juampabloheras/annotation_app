@@ -24,7 +24,7 @@ import auth
 import progress
 import storage
 from cases_data import CASES, CASES_BY_ID, CANDIDATE_IDS, MODALITIES_PRESENT, POOL_META, STUDY_IDS, USING_EXAMPLE
-from config import (APP_SUBTITLE, APP_TITLE, HIGHLIGHT_DEFAULT, MODALITIES, PANEL_HEIGHT_PX,
+from config import (APP_SUBTITLE, APP_TITLE, DISABLE_SIGNUP, HIGHLIGHT_DEFAULT, MODALITIES, PANEL_HEIGHT_PX,
                     POSITIONS, QUESTIONS_BESIDE_REPORTS)
 from questions import QUESTIONS, REQUIRED_KEYS, likert_values
 from theme import THEME_CSS, badge
@@ -63,7 +63,8 @@ def auth_screen():
     st.caption("Research use only · Not for clinical use · "
                "Redacted report text was processed through the OpenAI API to generate sentence highlights.")
 
-    tab_login, tab_signup = st.tabs(["Login", "Create account"])
+    tabs = st.tabs(["Login"] if DISABLE_SIGNUP else ["Login", "Create account"])
+    tab_login = tabs[0]
 
     with tab_login:
         with st.form("login_form"):
@@ -78,7 +79,9 @@ def auth_screen():
             else:
                 st.error(name_or_err)
 
-    with tab_signup:
+    if DISABLE_SIGNUP:
+        return
+    with tabs[1]:
         st.caption("Create your own account — we'll assign you a fixed set of cases on your first visit "
                    "to the Cases tab. You can log out and continue any time; your answers are saved.")
         with st.form("signup_form"):
@@ -686,12 +689,139 @@ def cases_page(rater_slug: str, preview_modality: str | None = None, modality: s
 # ============================================================
 # Admin: all ratings
 # ============================================================
+def _demo_reviewer_ratings() -> tuple[pd.DataFrame, dict]:
+    studies = assignment._by_study(CASES)
+    # Choose complete model sets so every demo reviewer has answers for each system.
+    selected = sorted(studies, key=lambda sid: -len(studies[sid]))[:8]
+    reviewers = ["Demo reviewer A", "Demo reviewer B", "Demo reviewer C"]
+    demo = {reviewer: selected for reviewer in reviewers}
+    demo[assignment.STUDY_PHASES_KEY] = {
+        reviewer: {
+            modality: {"training": len(selected), "required": 0}
+            for modality in {studies[sid][0]["modality"] for sid in selected}
+        } for reviewer in reviewers
+    }
+    systems = {name: i for i, name in enumerate(CANDIDATE_IDS)}
+    rows = []
+    for reader_idx, reviewer in enumerate(reviewers):
+        for study_idx, sid in enumerate(selected):
+            for case in studies[sid]:
+                system_idx = systems[case["candidate_id"]]
+                row = {
+                    "rater": reviewer, "case_id": case["id"], "study_id": sid,
+                    "candidate_id": case["candidate_id"],
+                    "saved_at": pd.Timestamp("2026-01-01", tz="UTC")
+                    + pd.Timedelta(minutes=20 * study_idx + 4 * system_idx + reader_idx),
+                }
+                for q_idx, question in enumerate(QUESTIONS):
+                    variation = (study_idx + system_idx + q_idx) % 3
+                    if question["type"] == "binary":
+                        choices = question["options"]
+                        value = choices[int((study_idx + system_idx + reader_idx + q_idx) % 5 < 2)]
+                    else:
+                        scale = likert_values(question)
+                        value = scale[min(len(scale) - 1, variation + reader_idx)]
+                    row[question["key"]] = str(value)
+                rows.append(row)
+    return pd.DataFrame(rows, columns=storage.FIELDS), demo
+
+
+def _reviewer_trends(df: pd.DataFrame, assignments: dict) -> None:
+    st.subheader("Reviewer trends")
+    demo_mode = st.toggle("Show demo reviewer ratings")
+    if demo_mode:
+        df, assignments = _demo_reviewer_ratings()
+        st.info("Demo mode · Synthetic answers from three reviewers.")
+    study_modalities = {case["study_id"]: case["modality"] for case in CASES}
+    phase_rows = []
+    for slug, modalities in assignments.get(assignment.STUDY_PHASES_KEY, {}).items():
+        for modality, counts in modalities.items():
+            studies = [s for s in assignments.get(slug, []) if study_modalities.get(s) == modality]
+            training_end = counts["training"]
+            required_end = training_end + counts["required"]
+            phase_rows.extend(
+                (slug, study, "Training" if i < training_end else "Required" if i < required_end else "Extra")
+                for i, study in enumerate(studies)
+            )
+    phases = pd.DataFrame(phase_rows, columns=["rater", "study_id", "phase"])
+    active = df[df["case_id"].isin(CASES_BY_ID)].merge(phases, on=["rater", "study_id"], how="left")
+    active["phase"] = active["phase"].fillna("Unclassified")
+    trainers = sorted(phases["rater"].unique())
+    reviewers = sorted(set(active["rater"]) | set(trainers))
+    filters = st.columns(3)
+    phase = filters[0].selectbox("Study phase", ["All phases", "Training", "Required", "Extra"],
+                                 index=1 if trainers else 0)
+    selected = filters[1].multiselect("Reviewers", reviewers, default=trainers if phase == "Training" else reviewers,
+                                     key=f"trend_reviewers::{phase}::{demo_mode}")
+    question = filters[2].selectbox("Question", QUESTIONS, format_func=lambda q: q["title"],
+                                    index=next(i for i, q in enumerate(QUESTIONS) if q["key"] == "overall"))
+    key = question["key"]
+    active = active[active["rater"].isin(selected)]
+    if phase != "All phases":
+        active = active[active["phase"] == phase]
+
+    if question["type"] == "binary":
+        yes, no = question["options"]
+        active["score"] = active[key].map({yes: 100.0, no: 0.0})
+        score_label = f"{yes} responses (%)"
+    else:
+        active["score"] = pd.to_numeric(active[key], errors="coerce")
+        score_label = "Mean score"
+    active = active.dropna(subset=["score"])
+    if active.empty:
+        st.info("No saved answers for this selection.")
+        return
+
+    active["saved"] = pd.to_datetime(active["saved_at"], utc=True, errors="coerce")
+    summary = active.groupby(["candidate_id", "rater"], as_index=False).agg(
+        score=("score", "mean"), answers=("score", "size"))
+    summary = summary.rename(columns={"candidate_id": "System", "rater": "Reviewer", "score": score_label,
+                                      "answers": "Answers"})
+    st.markdown("**Scores by system**")
+    st.caption("System averages use all selected answers. Agreement below compares answers to the same case.")
+    st.bar_chart(summary, x="System", y=score_label, color="Reviewer", stack=False)
+    st.dataframe(summary.round(2), hide_index=True)
+
+    timeline = active.dropna(subset=["saved"]).sort_values(["saved", "case_id"]).copy()
+    if not timeline.empty:
+        timeline["Reviewer · system"] = timeline["rater"] + " · " + timeline["candidate_id"]
+        groups = timeline.groupby("Reviewer · system")["score"]
+        timeline["Answers so far"] = groups.cumcount() + 1
+        timeline[score_label] = groups.cumsum() / timeline["Answers so far"]
+        st.markdown("**Trend as answers are saved**")
+        st.caption("Cumulative scores use the latest saved answer per case, ordered by save time.")
+        st.line_chart(timeline, x="Answers so far", y=score_label, color="Reviewer · system")
+
+    st.markdown("**Agreement on shared cases**")
+    paired = active.merge(active, on=["case_id", "candidate_id"], suffixes=("_a", "_b"))
+    paired = paired[paired["rater_a"] < paired["rater_b"]].copy()
+    if paired.empty:
+        st.info("Agreement appears when two selected reviewers answer this question on the same case.")
+        return
+    paired["Exact agreement (%)"] = (paired["score_a"] == paired["score_b"]) * 100
+    paired["Score gap"] = (paired["score_a"] - paired["score_b"]).abs()
+    measures = {"Shared cases": ("case_id", "size"), "Exact agreement (%)": ("Exact agreement (%)", "mean")}
+    if question["type"] == "likert":
+        measures["Mean absolute score gap"] = ("Score gap", "mean")
+    agreement = paired.groupby(["rater_a", "rater_b", "candidate_id"]).agg(**measures).reset_index()
+    st.dataframe(agreement.rename(columns={"rater_a": "Reviewer A", "rater_b": "Reviewer B",
+                                         "candidate_id": "System"}).round(2), hide_index=True)
+    with st.expander("Cases with different answers"):
+        differences = paired[paired["score_a"] != paired["score_b"]]
+        st.dataframe(differences[["study_id_a", "candidate_id", "rater_a", f"{key}_a", "rater_b", f"{key}_b"]]
+                     .rename(columns={"study_id_a": "Study", "candidate_id": "System", "rater_a": "Reviewer A",
+                                      f"{key}_a": "Answer A", "rater_b": "Reviewer B", f"{key}_b": "Answer B"}),
+                     hide_index=True)
+
+
 def admin_ratings_page():
     st.subheader("Ratings overview")
     st.caption("Everything saved so far, joined with the (hidden) candidate identity. Latest rating per rater "
                "and case; the full append-only history is in data/annotations/.")
 
     df = storage.all_ratings_latest()
+    assignments = assignment.load()
+    _reviewer_trends(df, assignments)
     if df.empty:
         st.info("No ratings saved yet.")
     else:
@@ -702,11 +832,12 @@ def admin_ratings_page():
 
         st.markdown("**Progress per rater**")
         rows = []
-        for slug in sorted(df["rater"].unique()):
-            assigned = assignment.cases_for(slug, CASES) if CASES else []
+        for slug in sorted(set(df["rater"]) | set(assignment._real_raters(assignments))):
+            studies = set(assignments.get(slug, []))
+            assigned = sum(case["study_id"] in studies for case in CASES)
             mine = df[df["rater"] == slug]
             n_complete = sum(1 for _, r in mine.iterrows() if _is_complete(r.to_dict()))
-            rows.append({"rater": slug, "assigned": len(assigned), "saved": len(mine), "complete": n_complete})
+            rows.append({"rater": slug, "assigned": assigned, "saved": len(mine), "complete": n_complete})
         st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
         st.markdown("**Mean score per candidate system**")
