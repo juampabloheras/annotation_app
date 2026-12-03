@@ -269,7 +269,8 @@ _REFERENCE_HEADING = re.compile(
       r"EXTRA[- ]AXIAL|EXTRA[- ]CRANIAL):[ \t]*",
     re.MULTILINE,
 )
-_CANDIDATE_LABEL = r"(?i:MASS EFFECT[ \t]*&[ \t]*VENTRICLES|BRAIN[ \t]*/[ \t]*ENHANCEMENT|Detected Study Type|Findings)"
+_CANDIDATE_LABEL = r"(?i:MASS EFFECT[ \t]*&[ \t]*VENTRICLES|BRAIN[ \t]*/[ \t]*ENHANCEMENT|Findings)"
+_CANDIDATE_STUDY_TYPE = re.compile(r"\A\s*Detected Study Type:.*?\n(?=[ \t]*Findings:)", re.IGNORECASE | re.DOTALL)
 _CANDIDATE_HEADING = re.compile(
     _REPORT_HEADING.pattern
     + rf"|^[ \t]*(?P<candidate_label>\*\*{_CANDIDATE_LABEL}:?\*\*:?"
@@ -286,9 +287,10 @@ def _report_html(text: str, spans: list[tuple[int, int, list[int]]], *, referenc
             for a, b, ids in spans if a < end and b > start
         ])
 
-    parts, start = [], 0
+    study_type = None if reference else _CANDIDATE_STUDY_TYPE.match(text)
+    parts, start = [], study_type.end() if study_type else 0
     headings = _REFERENCE_HEADING if reference else _CANDIDATE_HEADING
-    for heading in headings.finditer(text):
+    for heading in headings.finditer(text, start):
         parts.append(body(start, heading.start()))
         if heading["markers"]:
             level = len(heading["markers"])
