@@ -812,7 +812,6 @@ def main():
                   help="Hover a sentence to highlight its matches. Click it or press Enter to jump to the first match. "
                        "Matches were precomputed automatically and can be wrong or missing — they are a "
                        "navigation aid, not a judgment.")
-    st.caption(f"{APP_TITLE} · research prototype · not for clinical use")
     st.divider()
 
     if st.session_state["page"] == "overview":
