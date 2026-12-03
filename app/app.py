@@ -21,6 +21,7 @@ import streamlit.components.v1 as components
 
 import assignment
 import auth
+import profiles
 import progress
 import storage
 from cases_data import CASES, CASES_BY_ID, CANDIDATE_IDS, MODALITIES_PRESENT, POOL_META, STUDY_IDS, USING_EXAMPLE
@@ -518,6 +519,26 @@ def _render_question(i: int, q: dict, case_id: str, existing: dict, *, compact: 
         st.radio(q["title"], opts, index=default, horizontal=True, key=key, label_visibility="collapsed")
 
 
+def profile_page(rater_slug: str):
+    st.subheader("Reviewer profile")
+    st.caption("The study administrator can access your profile. You can update it any time.")
+    existing = profiles.load(rater_slug)
+    with st.form(f"profile::{rater_slug}"):
+        title = st.text_input("Professional title", value=existing.get("title", ""), max_chars=120)
+        years = st.number_input("Years of experience in your specialty", min_value=0, max_value=80,
+                                value=existing.get("years_experience"), step=1)
+        specialty = st.text_input("Specialty", value=existing.get("specialty", ""), max_chars=120)
+        subspecialty = st.text_input("Subspecialty (optional)", value=existing.get("subspecialty", ""), max_chars=120)
+        submitted = st.form_submit_button("Save profile", type="primary")
+    if submitted:
+        if not title.strip() or years is None or not specialty.strip():
+            st.error("Enter your professional title, years of experience, and specialty.")
+        else:
+            profiles.save(rater_slug, title=title.strip(), years_experience=int(years),
+                          specialty=specialty.strip(), subspecialty=subspecialty.strip())
+            st.success("Profile saved.")
+
+
 def cases_page(rater_slug: str, preview_modality: str | None = None, modality: str | None = None):
     """The rating screen.
 
@@ -599,6 +620,7 @@ def cases_page(rater_slug: str, preview_modality: str | None = None, modality: s
         st.rerun()
 
     n_done = sum(1 for cid in case_ids if _is_complete(ratings.get(cid, {})))
+    required_complete = n_done == len(case_ids)
     phases = assignment.load().get(assignment.STUDY_PHASES_KEY, {}).get(
         (owner if preview_modality else rater_slug) or "", {}
     ).get(case["modality"])
@@ -613,15 +635,27 @@ def cases_page(rater_slug: str, preview_modality: str | None = None, modality: s
             ("Required", ordered[training_end:required_end]),
             ("Extra (optional)", ordered[required_end:]),
         )
+        required_complete = True
         for i, (column, (label, ids)) in enumerate(zip(st.columns(3), blocks)):
             if ids:
                 completed = sum(all(_is_complete(phase_ratings.get(c["id"], {})) for c in studies[sid])
                                 for sid in ids)
+                if i < 2 and completed != len(ids):
+                    required_complete = False
                 active = case["study_id"] in ids
                 name = f"**{label} · Current phase**" if active else label
                 style = "active" if active else "inactive"
                 with column.container(key=f"phase_progress_{style}_{i}"):
                     st.progress(completed / len(ids), text=f"{name} · {completed}/{len(ids)} MRIs")
+
+    if not preview_modality and required_complete and not profiles.load(rater_slug):
+        st.info("Your required ratings are complete. Please fill in your reviewer profile.")
+
+        def _open_profile():
+            _autosave_if_needed(case["id"])
+            st.session_state["navigation"] = "Profile"
+
+        st.button("Open Profile", on_click=_open_profile)
 
     def _label(i, c):
         sibs = [s["id"] for s in my_cases if s["study_id"] == c["study_id"]]
@@ -654,7 +688,8 @@ def cases_page(rater_slug: str, preview_modality: str | None = None, modality: s
                 _go(idx + 1)
         elif c_next.button("Save", key=f"nav_save_{pos}", type="primary", width="stretch"):
             _autosave_if_needed(case["id"])
-            st.toast("Saved — that was your last case. Thank you!")
+            st.toast("Rating saved.")
+            st.rerun()
         c_done.markdown(badge(f"Completed {n_done} / {len(my_cases)}", "green" if n_done == len(my_cases) else "gray"),
                         unsafe_allow_html=True)
 
@@ -854,6 +889,14 @@ def admin_ratings_page():
     df = storage.all_ratings_latest()
     assignments = assignment.load()
     _reviewer_trends(df, assignments)
+    with st.expander("Reviewer profiles"):
+        background = pd.DataFrame(profiles.export_rows())
+        if background.empty:
+            st.info("No reviewer profiles submitted yet.")
+        else:
+            st.dataframe(background, hide_index=True)
+            st.download_button("Download reviewer profiles (CSV)", background.to_csv(index=False),
+                               file_name="reviewer_profiles.csv", mime="text/csv")
     if df.empty:
         st.info("No ratings saved yet.")
     else:
@@ -941,7 +984,7 @@ def main():
     # rater. A rater gets one tab per arm they hold -- normally one, but a rater who finished an arm
     # and was granted a second (assignment.grant_modality) gets both, and the tabs keep the two
     # assignments apart so neither can disturb the other.
-    page_labels = {"overview": "Overview", "cases": "Cases", "admin_ratings": "Admin: Ratings"}
+    page_labels = {"overview": "Overview", "cases": "Cases", "profile": "Profile", "admin_ratings": "Admin: Ratings"}
     if is_admin:
         tab_mods = [m for m in MODALITIES if m in MODALITIES_PRESENT]
     else:
@@ -951,7 +994,7 @@ def main():
         for m in tab_mods:
             page_labels[f"cases:{m}"] = f"Cases · {MODALITIES[m]}"
     case_labels = [label for key, label in page_labels.items() if key.startswith("cases")]
-    nav_options = ["Overview", *case_labels] + (["Admin: Ratings"] if is_admin else [])
+    nav_options = ["Overview", *case_labels, "Admin: Ratings" if is_admin else "Profile"]
     selected = st.session_state.get("navigation")
     if selected == "Cases" and selected not in case_labels:
         st.session_state["navigation"] = case_labels[0]
@@ -989,6 +1032,8 @@ def main():
             cases_page(slug, preview_modality=mod)
         else:
             cases_page(slug, modality=mod)
+    elif st.session_state["page"] == "profile" and not is_admin:
+        profile_page(slug)
     elif st.session_state["page"] == "admin_ratings" and is_admin:
         admin_ratings_page()
     else:

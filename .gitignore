@@ -7,6 +7,7 @@ data/raw/
 data/accounts.json
 data/assignments.json
 data/progress.json
+data/profiles/
 data/annotations/*
 !data/annotations/.gitkeep
 data/*.tmp
