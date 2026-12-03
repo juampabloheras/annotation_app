@@ -1,0 +1,10 @@
+**
+!requirements.txt
+!app/
+!app/**
+!data/
+!data/cases.example.json
+!deploy/
+!deploy/render-start.sh
+**/__pycache__
+**/*.pyc
