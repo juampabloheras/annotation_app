@@ -471,9 +471,11 @@ def _render_candidate(cand: dict, pos_in_study: int, n_in_study: int, header: bo
 
 
 def _render_question(i: int, q: dict, case_id: str, existing: dict):
-    st.markdown(f"**{i+1}. {q['title']}**")
-    st.caption(q["prompt"] + (f"  \n_{q['note']}_" if q.get("note") else ""))
     key = _widget_key(q["key"], case_id)
+    note = q.get("note")
+    tooltip = note if q["key"] == "completeness" else None
+    st.markdown(f"**{i+1}. {q['title']}**", help=tooltip)
+    st.caption(q["prompt"] + (f"  \n_{note}_" if note and tooltip is None else ""))
     saved = str(existing.get(q["key"], "")).strip()
     if q["type"] == "likert":
         opts = likert_values(q)
