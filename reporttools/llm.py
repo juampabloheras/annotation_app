@@ -133,10 +133,12 @@ def require_model() -> str:
 
 
 def chat(prompt: str, *, system: str = "", max_tokens: int = 256,
-         model: str | None = None, use_cache: bool = True, timeout: int = 180) -> str:
+         model: str | None = None, use_cache: bool = True, timeout: int = 180,
+         use_responses: bool = False) -> str:
     """One deterministic completion. Cached by exact prompt."""
     model = model or require_model()
-    k = _key(prompt, system, model + ("#nothink" if NO_THINK else ""), max_tokens)
+    variant = "#responses-low" if use_responses else "#nothink" if NO_THINK else ""
+    k = _key(prompt, system, model + variant, max_tokens)
     cache = _get_cache() if use_cache else None
     if cache is not None:
         hit = cache.get(k)
@@ -145,28 +147,37 @@ def chat(prompt: str, *, system: str = "", max_tokens: int = 256,
                 STATS.cache_hits += 1
             return hit
 
-    msgs = ([{"role": "system", "content": system}] if system else []) + \
-           [{"role": "user", "content": prompt}]
-    payload = {"model": model, "messages": msgs, "max_tokens": max_tokens, "temperature": 0}
-    if model.startswith("gpt-6-luna"):
-        payload["max_completion_tokens"] = payload.pop("max_tokens")
-        payload.pop("temperature")
-        payload["reasoning_effort"] = "none"
-    elif NO_THINK:
-        payload["chat_template_kwargs"] = {"enable_thinking": False}
+    if use_responses:
+        endpoint = "responses"
+        payload = {"model": model, "input": prompt, "instructions": system,
+                   "max_output_tokens": max_tokens, "reasoning": {"effort": "low"}, "store": False}
+    else:
+        endpoint = "chat/completions"
+        msgs = ([{"role": "system", "content": system}] if system else []) + \
+               [{"role": "user", "content": prompt}]
+        payload = {"model": model, "messages": msgs, "max_tokens": max_tokens, "temperature": 0}
+        if model.startswith("gpt-6-luna"):
+            payload["max_completion_tokens"] = payload.pop("max_tokens")
+            payload.pop("temperature")
+            payload["reasoning_effort"] = "none"
+        elif NO_THINK:
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
 
     t0 = time.time()
     last_err = None
     for attempt in range(3):
         try:
-            r = requests.post(f"{BASE_URL}/chat/completions",
+            r = requests.post(f"{BASE_URL}/{endpoint}",
                               headers={"Authorization": f"Bearer {API_KEY}",
                                        "Content-Type": "application/json"},
                               json=payload, timeout=timeout)
             r.raise_for_status()
-            # `content` is null on some servers when a reasoning model spends the whole budget
-            # thinking; treat that as an empty answer rather than retrying a deterministic result.
-            out = (r.json()["choices"][0]["message"].get("content") or "").strip()
+            result = r.json()
+            if use_responses:
+                out = "".join(content["text"] for item in result["output"] if item["type"] == "message"
+                              for content in item["content"] if content["type"] == "output_text").strip()
+            else:
+                out = (result["choices"][0]["message"].get("content") or "").strip()
             with _stats_lock:
                 STATS.calls += 1
                 STATS.total_seconds += time.time() - t0
