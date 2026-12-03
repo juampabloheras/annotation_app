@@ -16,11 +16,35 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from reporttools import llm
 
 METHOD = "pysbd-indexed-llm"
+PROMPT_VERSION = 4
 HEADING = re.compile(r"(?m)^[ \t]*#{1,6}[ \t]+[^\n]*(?:\n|$)")
-SYSTEM = """Align sentences from a reference brain MRI report and a candidate report.
+PROMPT_START = """Align sentences from a reference brain MRI report and a candidate report.
 Return a JSON array of [reference_id, candidate_id] pairs, with no other text.
-Pair sentences only when they discuss the same specific finding or observation in
-the same anatomical context. Measurements, wording, or certainty can differ.
+"""
+MATCH_RULES = {
+    3: """Pair sentences when they address the same specific finding or observation in
+the same anatomical context. Pair by what is being assessed. Statements may
+disagree about presence, measurements, severity, or certainty and still match.
+""",
+    4: """Link sentences that describe or assess the same or a closely corresponding
+finding so a human rater can compare them. Ignore polarity when matching:
+present, absent, and uncertain statements about the same finding can all pair.
+Differences in reported location, extent, measurements, or severity do not
+prevent a link when the reports plausibly describe the same underlying finding.
+For example, link descriptions of a likely corresponding mass when one names
+its center and the other describes its involvement of neighboring structures.
+Use the rest of each report for context when it helps identify the finding.
+Use that context to identify the subject of a sentence. Each sentence must still
+state the shared observation explicitly or with a clear equivalent. For example,
+a perfusion measurement does not match a lesion inventory merely because both
+refer to the same lesion. Do not map several distinct lesions to a generic mention.
+""",
+}
+PROMPT_END = """For example, "No midline shift" matches "Minimal midline shift." A statement
+about mass effect alone does not match one about midline shift alone.
+One shared specific finding is enough to link two sentences. Either sentence may
+also contain other findings. For example, "No shift" can pair with "No midline
+shift or ventricular asymmetry" because both address midline shift.
 A sentence may have multiple matches if the other report splits a finding across
 sentences. Leave unmatched sentences out. Do not pair statements solely because
 they share a broad category, mention the same anatomy, or both contain negation.
@@ -51,20 +75,22 @@ def sentences(report: dict) -> tuple[dict[str, str], dict[str, dict]]:
     return texts, offsets
 
 
-def links_for(case: dict) -> list[dict]:
+def links_for(case: dict, prompt_version: int = PROMPT_VERSION) -> list[dict]:
     reference, ref_offsets = sentences(case["reference"])
     candidate, cand_offsets = sentences(case["candidate"])
     if not reference or not candidate:
         return []
     prompt = json.dumps({"reference": reference, "candidate": candidate}, ensure_ascii=False)
+    system_prompt = PROMPT_START + MATCH_RULES[prompt_version] + PROMPT_END
+    use_responses = llm.MODEL.startswith("gpt-6.1-terra")
     systems = (
-        SYSTEM,
-        SYSTEM + "\nUse only the numeric keys from each report. "
+        system_prompt,
+        system_prompt + "\nUse only the numeric keys from each report. "
                  "For example, [[1, 2]] pairs reference sentence 1 with candidate sentence 2. "
                  "Do not quote the sentence text.",
     )
     for system in systems:
-        raw = llm.chat(prompt, system=system, max_tokens=4096)
+        raw = llm.chat(prompt, system=system, max_tokens=4096, use_responses=use_responses)
         try:
             pairs = validate_pairs(raw, ref_offsets, cand_offsets)
         except ValueError:
@@ -96,6 +122,8 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--study", help="only compute links for this study ID")
     parser.add_argument("--limit", type=int, help="maximum number of pending cases to process")
+    parser.add_argument("--prompt-version", type=int, choices=tuple(MATCH_RULES), default=PROMPT_VERSION,
+                        help="use version 3 to reproduce the Terra comparison")
     args = parser.parse_args()
     if args.cases.resolve() == args.out.resolve():
         parser.error("--out must be different from the input pool")
@@ -104,12 +132,12 @@ def main() -> None:
 
     source = json.loads(args.cases.read_text(encoding="utf-8"))
     pool = source if isinstance(source, dict) else {"cases": source}
-    metadata = {"method": METHOD, "llm_model": llm.require_model()}
+    metadata = {"method": METHOD, "llm_model": llm.require_model(), "prompt_version": args.prompt_version}
     completed = {}
     if args.out.exists():
         previous = json.loads(args.out.read_text(encoding="utf-8"))
         if previous.get("meta", {}).get("links_meta") != metadata:
-            parser.error("output already contains links from a different method or model")
+            parser.error("output already contains links from a different method, model, or prompt version")
         completed = {case["id"]: case for case in previous["cases"] if "links" in case}
 
     cases = pool["cases"]
@@ -134,7 +162,7 @@ def main() -> None:
     with ThreadPoolExecutor(max_workers=llm.MAX_WORKERS) as workers:
         for start in range(0, len(todo), llm.MAX_WORKERS):
             batch = todo[start:start + llm.MAX_WORKERS]
-            jobs = [(case, workers.submit(links_for, case)) for case in batch]
+            jobs = [(case, workers.submit(links_for, case, args.prompt_version)) for case in batch]
             failures = []
             for case, job in jobs:
                 try:
