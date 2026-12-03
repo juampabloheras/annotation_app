@@ -57,24 +57,37 @@ def links_for(case: dict) -> list[dict]:
     if not reference or not candidate:
         return []
     prompt = json.dumps({"reference": reference, "candidate": candidate}, ensure_ascii=False)
-    raw = llm.chat(prompt, system=SYSTEM, max_tokens=4096)
-    try:
-        pairs = json.loads(raw)
-        if not isinstance(pairs, list):
+    systems = (
+        SYSTEM,
+        SYSTEM + "\nUse only the numeric keys from each report. "
+                 "For example, [[1, 2]] pairs reference sentence 1 with candidate sentence 2. "
+                 "Do not quote the sentence text.",
+    )
+    for system in systems:
+        raw = llm.chat(prompt, system=system, max_tokens=4096)
+        try:
+            pairs = validate_pairs(raw, ref_offsets, cand_offsets)
+        except ValueError:
+            continue
+        return [{"ref": ref_offsets[str(ref)], "cand": cand_offsets[str(cand)]}
+                for ref, cand in pairs]
+    raise ValueError(f"Invalid sentence IDs or JSON for case {case['id']} after retry")
+
+
+def validate_pairs(raw: str, ref_offsets: dict, cand_offsets: dict) -> list[tuple[int, int]]:
+    pairs = json.loads(raw)
+    if not isinstance(pairs, list):
+        raise ValueError
+    validated = set()
+    for pair in pairs:
+        if (not isinstance(pair, list) or len(pair) != 2
+                or any(type(index) not in (str, int) for index in pair)):
             raise ValueError
-        validated = set()
-        for pair in pairs:
-            if (not isinstance(pair, list) or len(pair) != 2
-                    or any(type(index) not in (str, int) for index in pair)):
-                raise ValueError
-            ref, cand = map(str, pair)
-            if ref not in ref_offsets or cand not in cand_offsets:
-                raise ValueError
-            validated.add((int(ref), int(cand)))
-    except ValueError:
-        raise ValueError(f"Invalid sentence IDs or JSON for case {case['id']}") from None
-    return [{"ref": ref_offsets[str(ref)], "cand": cand_offsets[str(cand)]}
-            for ref, cand in sorted(validated)]
+        ref, cand = map(str, pair)
+        if ref not in ref_offsets or cand not in cand_offsets:
+            raise ValueError
+        validated.add((int(ref), int(cand)))
+    return sorted(validated)
 
 
 def main() -> None:
@@ -121,9 +134,17 @@ def main() -> None:
     with ThreadPoolExecutor(max_workers=llm.MAX_WORKERS) as workers:
         for start in range(0, len(todo), llm.MAX_WORKERS):
             batch = todo[start:start + llm.MAX_WORKERS]
-            for case, links in zip(batch, workers.map(links_for, batch)):
-                case["links"] = links
+            jobs = [(case, workers.submit(links_for, case)) for case in batch]
+            failures = []
+            for case, job in jobs:
+                try:
+                    case["links"] = job.result()
+                except (RuntimeError, ValueError) as error:
+                    failures.append(f"{case['id']}: {error}")
             checkpoint()
+            if failures:
+                raise SystemExit("Saved successful cases from this batch. Remaining errors:\n"
+                                 + "\n".join(failures))
             print(f"{start + len(batch)}/{len(todo)} cases processed", flush=True)
     if not args.out.exists():
         checkpoint()
