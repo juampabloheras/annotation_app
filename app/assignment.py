@@ -247,7 +247,7 @@ def cases_for(rater_slug: str, cases: list[dict], modality: str | None = None) -
     return out
 
 
-def preview_cases(modality: str, cases: list[dict]) -> tuple[str | None, list[dict]]:
+def preview_cases(modality: str, cases: list[dict], rater_slug: str | None = None) -> tuple[str | None, list[dict]]:
     """(rater_slug, their case list) for `modality` — read-only, for the admin preview.
 
     Deliberately does NOT go through studies_for(): that persists an assignment for whoever asks,
@@ -263,7 +263,8 @@ def preview_cases(modality: str, cases: list[dict]) -> tuple[str | None, list[di
     groups = _by_study(cases)
     mod_of = _modality_of_study(cases)
 
-    slug = next((s for s in sorted(_real_raters(data)) if modality in rater_modalities(s, cases, data)), None)
+    raters = [s for s in sorted(_real_raters(data)) if modality in rater_modalities(s, cases, data)]
+    slug = rater_slug if rater_slug in raters else next(iter(raters), None)
     if slug:
         study_ids = [s for s in data.get(slug, []) if mod_of.get(s) == modality]
     else:

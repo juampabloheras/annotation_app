@@ -482,7 +482,9 @@ def cases_page(rater_slug: str, preview_modality: str | None = None, modality: s
         st.info("No cases loaded — build data/cases.json first (see README).")
         return
     if preview_modality:
-        owner, my_cases = assignment.preview_cases(preview_modality, CASES)
+        raters = sorted(assignment.raters_by_modality(CASES)[preview_modality])
+        selected_rater = st.selectbox("Preview reader", raters, key=f"preview_reader::{preview_modality}") if raters else None
+        owner, my_cases = assignment.preview_cases(preview_modality, CASES, selected_rater)
         if not my_cases:
             st.info(f"No {MODALITIES.get(preview_modality, preview_modality)} cases in the pool.")
             return
@@ -497,6 +499,8 @@ def cases_page(rater_slug: str, preview_modality: str | None = None, modality: s
         return
     # One cursor per tab, so a rater working two arms (and the admin previews) do not share one.
     idx_key = f"case_idx::{preview_modality or modality}" if (preview_modality or modality) else "case_idx"
+    if preview_modality:
+        idx_key += f"::{owner}"
     case_ids = [c["id"] for c in my_cases]
     ratings = storage.load_ratings(rater_slug)
 
