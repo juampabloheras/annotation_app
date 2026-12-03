@@ -60,8 +60,6 @@ def _is_complete(rating: dict) -> bool:
 # ============================================================
 def auth_screen():
     _brand()
-    st.caption("Research use only · Not for clinical use · "
-               "Redacted report text was processed through the OpenAI API to generate sentence highlights.")
 
     tabs = st.tabs(["Login"] if DISABLE_SIGNUP else ["Login", "Create account"])
     tab_login = tabs[0]
