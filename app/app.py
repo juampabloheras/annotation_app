@@ -24,7 +24,7 @@ import auth
 import progress
 import storage
 from cases_data import CASES, CASES_BY_ID, CANDIDATE_IDS, MODALITIES_PRESENT, POOL_META, STUDY_IDS, USING_EXAMPLE
-from config import (APP_SUBTITLE, APP_TITLE, HIGHLIGHT_DEFAULT, MODALITIES, PANEL_HEIGHT_PX,
+from config import (APP_SUBTITLE, APP_TITLE, DISABLE_SIGNUP, HIGHLIGHT_DEFAULT, MODALITIES, PANEL_HEIGHT_PX,
                     POSITIONS, QUESTIONS_BESIDE_REPORTS)
 from questions import QUESTIONS, REQUIRED_KEYS, likert_values
 from theme import THEME_CSS, badge
@@ -63,7 +63,8 @@ def auth_screen():
     st.caption("Research use only · Not for clinical use · "
                "Redacted report text was processed through the OpenAI API to generate sentence highlights.")
 
-    tab_login, tab_signup = st.tabs(["Login", "Create account"])
+    tabs = st.tabs(["Login"] if DISABLE_SIGNUP else ["Login", "Create account"])
+    tab_login = tabs[0]
 
     with tab_login:
         with st.form("login_form"):
@@ -78,7 +79,9 @@ def auth_screen():
             else:
                 st.error(name_or_err)
 
-    with tab_signup:
+    if DISABLE_SIGNUP:
+        return
+    with tabs[1]:
         st.caption("Create your own account — we'll assign you a fixed set of cases on your first visit "
                    "to the Cases tab. You can log out and continue any time; your answers are saved.")
         with st.form("signup_form"):

@@ -1,6 +1,7 @@
 """Small admin CLI (run from the repo root):
 
     python -m app.manage list-users
+    python -m app.manage create-user <email> <name>     # prompts for a password
     python -m app.manage set-role  <email> admin|rater
     python -m app.manage reset-password <email>        # prints a new random password
     python -m app.manage set-password <email> <pw>     # e.g. change the built-in admin password
@@ -16,6 +17,7 @@ assignments are kept apart by modality so neither can disturb the other.
 """
 from __future__ import annotations
 
+import getpass
 import secrets
 import sys
 from pathlib import Path
@@ -37,6 +39,17 @@ def main(argv: list[str]) -> int:
         for email, acc in sorted(auth.load_accounts().items()):
             print(f"{email:40s} {acc.get('role', 'rater'):6s} {acc.get('name', '')}  ({acc.get('position', '')})")
         return 0
+    if cmd == "create-user":
+        if len(args) != 2:
+            print("usage: create-user <email> <name>")
+            return 2
+        password = getpass.getpass("Password: ")
+        if password != getpass.getpass("Repeat password: "):
+            print("Passwords do not match.")
+            return 1
+        ok, message = auth.create_account(args[0], args[1], password)
+        print(message)
+        return 0 if ok else 1
     if cmd == "set-role":
         if len(args) != 2 or args[1] not in {"admin", "rater"}:
             print("usage: set-role <email> admin|rater")
