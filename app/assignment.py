@@ -80,6 +80,7 @@ def _real_raters(data: dict) -> dict[str, list[str]]:
 EXTRA_KEY = "_extra_modalities"      # {slug: [modality, ...]} — see grant_modality()
 OVERLAP_KEY = "_overlap"             # {modality: [study_id, ...]} — see plan_overlap()
 QUOTA_KEY = "_quota"                 # {slug: {modality: n}} — see quota()
+STUDY_PHASES_KEY = "_study_phases"   # {slug: {modality: {"training": n, "required": n}}}
 
 
 def quota(rater_slug: str, modality: str, data: dict | None = None) -> int | None:
