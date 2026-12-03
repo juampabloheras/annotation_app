@@ -470,23 +470,34 @@ def _render_candidate(cand: dict, pos_in_study: int, n_in_study: int, header: bo
         _report_text(cand["text"], spans.get("text"))
 
 
-def _render_question(i: int, q: dict, case_id: str, existing: dict):
+def _render_question(i: int, q: dict, case_id: str, existing: dict, *, compact: bool = False):
     key = _widget_key(q["key"], case_id)
     note = q.get("note")
-    tooltip = note if q["key"] == "completeness" else None
+    tooltip = _esc(note) if q["key"] == "completeness" and note else ""
+    if compact:
+        guidance = [q["prompt"]]
+        if note:
+            guidance.append(note)
+        if q["type"] == "likert":
+            for score in likert_values(q):
+                short, definition = q["scale"][score]
+                guidance.append(f"{score} · {short}. {definition}")
+        tooltip = "<br><br>".join(_esc(line).replace("\n", "<br>") for line in guidance)
     if tooltip:
         tooltip_id = f"{key}_help"
+        above = " question-heading-above" if compact and i >= 3 else ""
         st.markdown(
-            f'<div class="question-heading"><strong>{i+1}. {_esc(q["title"])}</strong>'
-            f'<span class="question-help"><button type="button" aria-label="Completeness guidance" '
+            f'<div class="question-heading{above}"><strong>{i+1}. {_esc(q["title"])}</strong>'
+            f'<span class="question-help"><button type="button" aria-label="{_esc(q["title"])} guidance" '
             f'aria-describedby="{_esc(tooltip_id)}">ⓘ</button>'
             f'<span id="{_esc(tooltip_id)}" class="question-tooltip" role="tooltip">'
-            f'{_esc(tooltip)}</span></span></div>',
+            f'{tooltip}</span></span></div>',
             unsafe_allow_html=True,
         )
     else:
         st.markdown(f"**{i+1}. {q['title']}**")
-    st.caption(q["prompt"] + (f"  \n_{note}_" if note and tooltip is None else ""))
+    if not compact:
+        st.caption(q["prompt"] + (f"  \n_{note}_" if note and not tooltip else ""))
     saved = str(existing.get(q["key"], "")).strip()
     if q["type"] == "likert":
         opts = likert_values(q)
@@ -496,10 +507,11 @@ def _render_question(i: int, q: dict, case_id: str, existing: dict):
             short = _q["scale"][v][0]
             return f"{v} · {short}" if short else str(v)
 
-        st.radio(q["title"], opts, index=default, horizontal=True, format_func=fmt,
+        st.radio(q["title"], opts, index=default, horizontal=True, format_func=str if compact else fmt,
                  key=key, label_visibility="collapsed")
-        with st.expander("Score definitions", expanded=False):
-            _render_scale_definitions(q)
+        if not compact:
+            with st.expander("Score definitions", expanded=False):
+                _render_scale_definitions(q)
     else:
         opts = q["options"]
         default = opts.index(saved) if saved in opts else None
@@ -654,12 +666,19 @@ def cases_page(rater_slug: str, preview_modality: str | None = None, modality: s
     existing = ratings.get(case["id"], {})
 
     def _questions():
-        st.caption(guidance)
-        for i, q in enumerate(QUESTIONS):
-            _render_question(i, q, case["id"], existing)
-        st.text_area("Comment (optional)", value=existing.get("comment", ""),
-                     placeholder="Anything notable — e.g. the specific error you saw…",
-                     key=_widget_key("comment", case["id"]))
+        compact = st.toggle("Compact ratings", key="compact_ratings_enabled",
+                            on_change=_autosave_if_needed, args=(case["id"],))
+        with st.container(key="compact_ratings" if compact else "full_ratings"):
+            if not compact:
+                st.caption(guidance)
+            for i, q in enumerate(QUESTIONS):
+                _render_question(i, q, case["id"], existing, compact=compact)
+            comment_box = st.expander("Comment (optional)") if compact else st.container()
+            with comment_box:
+                st.text_area("Comment (optional)", value=existing.get("comment", ""),
+                             placeholder="Anything notable — e.g. the specific error you saw…",
+                             label_visibility="collapsed" if compact else "visible",
+                             key=_widget_key("comment", case["id"]))
 
     use_links = _highlights_on() and bool(case.get("links"))
     ref_spans = _link_spans(case, "ref") if use_links else None

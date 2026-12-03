@@ -173,6 +173,12 @@ h1,h2,h3,h4,h5,h6{ letter-spacing:-.01em; }
   .question-help{ position:static; }
   .question-tooltip{ top:100%; left:0; }
 }
+.st-key-compact_ratings{ gap:.35rem; }
+.st-key-compact_ratings .question-help{ position:static; }
+.st-key-compact_ratings .question-tooltip{
+  inset:100% 0 auto; max-width:none; max-height:min(15rem, 35vh); overflow-y:auto;
+}
+.st-key-compact_ratings .question-heading-above .question-tooltip{ inset:auto 0 100%; }
 
 /* ---- scale definitions ---- */
 .scale-def{ font-size:13.5px; color:var(--text-dim); line-height:1.55; margin:2px 0 0; }
