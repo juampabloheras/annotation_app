@@ -601,13 +601,15 @@ def cases_page(rater_slug: str, preview_modality: str | None = None, modality: s
             ("Required", ordered[training_end:required_end]),
             ("Extra (optional)", ordered[required_end:]),
         )
-        for column, (label, ids) in zip(st.columns(3), blocks):
+        for i, (column, (label, ids)) in enumerate(zip(st.columns(3), blocks)):
             if ids:
                 completed = sum(all(_is_complete(phase_ratings.get(c["id"], {})) for c in studies[sid])
                                 for sid in ids)
                 active = case["study_id"] in ids
                 name = f"**{label} · Current phase**" if active else label
-                column.progress(completed / len(ids), text=f"{name} · {completed}/{len(ids)} MRIs")
+                style = "active" if active else "inactive"
+                with column.container(key=f"phase_progress_{style}_{i}"):
+                    st.progress(completed / len(ids), text=f"{name} · {completed}/{len(ids)} MRIs")
 
     def _label(i, c):
         sibs = [s["id"] for s in my_cases if s["study_id"] == c["study_id"]]

@@ -138,6 +138,24 @@ h1,h2,h3,h4,h5,h6{ letter-spacing:-.01em; }
 .lnk:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
 .lnk.hl{ background:var(--link-highlight); text-decoration-color:var(--accent); }
 
+/* ---- study phase progress ---- */
+[class*="st-key-phase_progress_"] [data-testid="stProgressBarTrack"]{
+  height:12px; border-radius:999px; background:#dce5eb;
+  box-shadow:inset 0 0 0 1px #c8d5df;
+}
+[class*="st-key-phase_progress_"] [data-testid="stProgressBarTrack"] > div{
+  background:linear-gradient(90deg,#397387,#5295a8);
+}
+[class*="st-key-phase_progress_active_"] [data-testid="stProgressBarTrack"]{
+  background:#d1f1f8; box-shadow:inset 0 0 0 1px #92cad8;
+}
+[class*="st-key-phase_progress_active_"] [data-testid="stProgressBarTrack"] > div{
+  background:linear-gradient(90deg,#0e7490,#06a5be);
+}
+@media (prefers-reduced-motion: reduce){
+  [class*="st-key-phase_progress_"] [data-testid="stProgressBarTrack"] > div{ transition:none; }
+}
+
 /* ---- question guidance ---- */
 .question-heading{ display:flex; align-items:center; gap:.35rem; position:relative; container-type:inline-size; }
 .question-help{ position:relative; flex:1; }
