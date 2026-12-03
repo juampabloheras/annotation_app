@@ -474,7 +474,18 @@ def _render_question(i: int, q: dict, case_id: str, existing: dict):
     key = _widget_key(q["key"], case_id)
     note = q.get("note")
     tooltip = note if q["key"] == "completeness" else None
-    st.markdown(f"**{i+1}. {q['title']}**", help=tooltip)
+    if tooltip:
+        tooltip_id = f"{key}_help"
+        st.markdown(
+            f'<div class="question-heading"><strong>{i+1}. {_esc(q["title"])}</strong>'
+            f'<span class="question-help"><button type="button" aria-label="Completeness guidance" '
+            f'aria-describedby="{_esc(tooltip_id)}">ⓘ</button>'
+            f'<span id="{_esc(tooltip_id)}" class="question-tooltip" role="tooltip">'
+            f'{_esc(tooltip)}</span></span></div>',
+            unsafe_allow_html=True,
+        )
+    else:
+        st.markdown(f"**{i+1}. {q['title']}**")
     st.caption(q["prompt"] + (f"  \n_{note}_" if note and tooltip is None else ""))
     saved = str(existing.get(q["key"], "")).strip()
     if q["type"] == "likert":

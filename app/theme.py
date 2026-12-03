@@ -138,6 +138,24 @@ h1,h2,h3,h4,h5,h6{ letter-spacing:-.01em; }
 .lnk:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
 .lnk.hl{ background:var(--link-highlight); text-decoration-color:var(--accent); }
 
+/* ---- question guidance ---- */
+.question-heading{ display:flex; align-items:center; gap:.35rem; position:relative; container-type:inline-size; }
+.question-help{ position:relative; flex:1; }
+.question-help button{ border:0; padding:0 .15rem; background:transparent; color:var(--text-dim); cursor:help; font:inherit; }
+.question-help button:focus-visible{ outline:2px solid var(--accent); border-radius:3px; }
+.question-tooltip{
+  display:none; position:absolute; top:0; left:1.65rem; right:0; z-index:10;
+  max-width:19rem; border-radius:.4rem; padding:.65rem .75rem;
+  background:#182230; color:#f7f9fc; font-size:.85rem; line-height:1.45;
+  box-shadow:0 4px 14px rgba(0,0,0,.24); overflow-wrap:break-word;
+}
+.question-help button:hover + .question-tooltip,
+.question-help:focus-within .question-tooltip, .question-tooltip:hover{ display:block; }
+@container (max-width: 15rem){
+  .question-help{ position:static; }
+  .question-tooltip{ top:100%; left:0; }
+}
+
 /* ---- scale definitions ---- */
 .scale-def{ font-size:13.5px; color:var(--text-dim); line-height:1.55; margin:2px 0 0; }
 .scale-def b{ color:var(--text); }
