@@ -15,7 +15,7 @@ import secrets
 from datetime import datetime, timezone
 from typing import Tuple
 
-from config import ADMIN_EMAILS, DATA_DIR
+from config import ADMIN_EMAILS, DATA_DIR, DISABLE_SIGNUP
 
 ACCOUNTS_PATH = DATA_DIR / "accounts.json"
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -85,6 +85,8 @@ def create_account(email: str, name: str, password: str, position: str = "", exp
 def check_login(email: str, password: str) -> Tuple[bool, str, str]:
     """Returns (ok, name_or_error, role)."""
     email = email.strip().lower()
+    if DISABLE_SIGNUP and email == DEFAULT_ADMIN_USER and password == DEFAULT_ADMIN_PASSWORD:
+        return False, "Email or password is incorrect.", ""
     acc = load_accounts().get(email)
     if not acc or not verify_password(password, acc.get("password_hash", "")):
         return False, "Email or password is incorrect.", ""
@@ -101,6 +103,8 @@ def ensure_default_admin() -> None:
     """Seed the `admin` / `admin` login for whoever hosts the app, so there is always a way in
     without touching the CLI. Created only when no admin account exists at all; change the
     password right away with `python -m app.manage set-password admin <new password>`."""
+    if DISABLE_SIGNUP:
+        return
     accounts = load_accounts()
     if any(a.get("role") == "admin" for a in accounts.values()) or DEFAULT_ADMIN_USER in accounts:
         return

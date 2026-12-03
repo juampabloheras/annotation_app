@@ -1,9 +1,10 @@
 services:
-  - type: pserv
+  - type: web
     name: brain-mri-annotation
     runtime: docker
     plan: starter
     autoDeployTrigger: "off"
+    healthCheckPath: /_stcore/health
     envVars:
       - key: PORT
         value: "8750"

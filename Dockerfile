@@ -1,11 +1,8 @@
-FROM cloudflare/cloudflared:latest AS tunnel
-
 FROM python:3.11-slim
 WORKDIR /opt/annotation
 
 RUN useradd --create-home --shell /bin/bash annotator \
     && install -d -m 0700 -o annotator -g annotator /home/annotator/.ssh
-COPY --from=tunnel /usr/local/bin/cloudflared /usr/local/bin/cloudflared
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app/ app/
