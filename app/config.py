@@ -15,6 +15,8 @@ RATERS_PER_MODALITY = 2
 MODALITY_LABEL = next(iter(MODALITIES.values()))  # fallback label (login screen, example pool)
 
 # ---- data locations --------------------------------------------------------
+# Temporary reader-study exclusions. Set to frozenset() to restore all studies.
+PAUSED_MRI_STUDIES = frozenset({"CoReBT-0139"})
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.environ.get("ANNOTATION_DATA_DIR", ROOT / "data"))
 CASES_PATH = Path(os.environ.get("ANNOTATION_CASES", DATA_DIR / "cases.json"))

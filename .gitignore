@@ -31,3 +31,4 @@ venv/
 
 # research analyses live outside this repo (annotation + preprocessing only)
 analysis/
+data/notice_dismissals/

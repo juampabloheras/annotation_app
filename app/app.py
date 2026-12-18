@@ -22,10 +22,11 @@ import streamlit.components.v1 as components
 import assignment
 import auth
 import profiles
+import recovery
 import progress
 import storage
-from cases_data import CASES, CASES_BY_ID, CANDIDATE_IDS, MODALITIES_PRESENT, POOL_META, STUDY_IDS, USING_EXAMPLE
-from config import (APP_SUBTITLE, APP_TITLE, DISABLE_SIGNUP, HIGHLIGHT_DEFAULT, MODALITIES, PANEL_HEIGHT_PX,
+from cases_data import RECOVERED, CASES, CASES_BY_ID, CANDIDATE_IDS, MODALITIES_PRESENT, POOL_META, STUDY_IDS, USING_EXAMPLE
+from config import (PAUSED_MRI_STUDIES, DATA_DIR, APP_SUBTITLE, APP_TITLE, DISABLE_SIGNUP, HIGHLIGHT_DEFAULT, MODALITIES, PANEL_HEIGHT_PX,
                     POSITIONS, QUESTIONS_BESIDE_REPORTS)
 from questions import QUESTIONS, REQUIRED_KEYS, likert_values
 from theme import THEME_CSS, badge
@@ -107,7 +108,7 @@ def overview_page(cases_label: str, rater_slug: str):
         "You are assigned 120 studies, each with four candidate reports (480 evaluations in total). "
         "You will evaluate all four candidates for each study consecutively, minimizing the need to reread the reference report."
     )
-    assignments = assignment.load()
+    assignments = assignment.active_assignments()
     if assignment.quota(rater_slug, "mri", assignments) is not None:
         studies = set(assignments.get(rater_slug, []))
         mri_cases = [case for case in CASES if case["modality"] == "mri" and case["study_id"] in studies]
@@ -621,7 +622,7 @@ def cases_page(rater_slug: str, preview_modality: str | None = None, modality: s
 
     n_done = sum(1 for cid in case_ids if _is_complete(ratings.get(cid, {})))
     required_complete = n_done == len(case_ids)
-    phases = assignment.load().get(assignment.STUDY_PHASES_KEY, {}).get(
+    phases = assignment.active_assignments().get(assignment.STUDY_PHASES_KEY, {}).get(
         (owner if preview_modality else rater_slug) or "", {}
     ).get(case["modality"])
     if phases:
@@ -883,11 +884,13 @@ def _reviewer_trends(df: pd.DataFrame, assignments: dict) -> None:
 
 def admin_ratings_page():
     st.subheader("Ratings overview")
-    st.caption("Everything saved so far, joined with the (hidden) candidate identity. Latest rating per rater "
+    st.caption("Active study ratings, joined with the (hidden) candidate identity. Latest rating per rater "
                "and case; the full append-only history is in data/annotations/.")
 
     df = storage.all_ratings_latest()
-    assignments = assignment.load()
+    if not df.empty:
+        df = df[~df["study_id"].isin(PAUSED_MRI_STUDIES)]
+    assignments = assignment.active_assignments()
     _reviewer_trends(df, assignments)
     with st.expander("Reviewer profiles"):
         background = pd.DataFrame(profiles.export_rows())
@@ -956,6 +959,40 @@ def admin_ratings_page():
 # ============================================================
 # Main
 # ============================================================
+def _recovery_notice(slug: str):
+    if not RECOVERED:
+        return
+    marker = DATA_DIR / "notice_dismissals" / f"dec2026-{slug}.seen"
+    if marker.exists():
+        return
+    data = assignment.active_assignments()
+    studies = data.get(slug, [])
+    phases = data.get(assignment.STUDY_PHASES_KEY, {}).get(slug, {}).get("mri")
+    required, optional = recovery.notice_counts(studies, phases, RECOVERED)
+    total = required + optional
+    if not total:
+        return
+
+    def dismiss():
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.touch()
+
+    @st.dialog("Your review list has been updated", width="small", on_dismiss=dismiss)
+    def show():
+        count = "1 report" if total == 1 else f"{total} reports"
+        st.write(f"We accidentally left out **{count}** from studies already assigned to you. "
+                 "We’ve added them now. Sorry for the oversight.")
+        if phases:
+            st.write(f"**{required} required** · **{optional} optional**")
+        st.write("Your saved ratings and comments are unchanged. "
+                 "Look for reports without a ✓ in the case list.")
+        if st.button("Got it", type="primary"):
+            dismiss()
+            st.rerun()
+
+    show()
+
+
 def main():
     st.set_page_config(page_title=APP_TITLE, layout="wide", page_icon="🩻")
     st.markdown(THEME_CSS, unsafe_allow_html=True)
@@ -977,6 +1014,8 @@ def main():
     role = st.session_state["auth"].get("role", "rater")
     slug = auth.user_slug(email)
     is_admin = role == "admin"
+    if not is_admin:
+        _recovery_notice(slug)
 
     # Cases tabs are named by modality. An admin gets one per modality in the pool, each a
     # read-only look at an existing rater's assignment (assignment.preview_cases), so every arm can

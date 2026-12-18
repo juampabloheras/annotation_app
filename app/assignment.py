@@ -23,7 +23,7 @@ import random
 from collections import Counter, defaultdict
 
 import auth
-from config import (ADMIN_EMAILS, DATA_DIR, MODALITIES, NON_RATER_EMAILS, OVERLAP_FIRST, RATERS_PER_MODALITY,
+from config import (ADMIN_EMAILS, DATA_DIR, MODALITIES, NON_RATER_EMAILS, OVERLAP_FIRST, PAUSED_MRI_STUDIES, RATERS_PER_MODALITY,
                     STUDIES_PER_RATER)
 
 ASSIGN_PATH = DATA_DIR / "assignments.json"
@@ -81,6 +81,22 @@ EXTRA_KEY = "_extra_modalities"      # {slug: [modality, ...]} — see grant_mod
 OVERLAP_KEY = "_overlap"             # {modality: [study_id, ...]} — see plan_overlap()
 QUOTA_KEY = "_quota"                 # {slug: {modality: n}} — see quota()
 STUDY_PHASES_KEY = "_study_phases"   # {slug: {modality: {"training": n, "required": n}}}
+
+
+def active_assignments() -> dict:
+    """Read-only UI view. Keep paused studies in the persisted assignment and phase boundaries."""
+    data = load()
+    for slug, ids in list(data.items()):
+        if slug.startswith("_") or not PAUSED_MRI_STUDIES.intersection(ids):
+            continue
+        phases = data.get(STUDY_PHASES_KEY, {}).get(slug, {}).get("mri")
+        if phases:
+            start = phases["training"]
+            end = start + phases["required"]
+            phases["training"] -= len(PAUSED_MRI_STUDIES.intersection(ids[:start]))
+            phases["required"] -= len(PAUSED_MRI_STUDIES.intersection(ids[start:end]))
+        data[slug] = [sid for sid in ids if sid not in PAUSED_MRI_STUDIES]
+    return data
 
 
 def quota(rater_slug: str, modality: str, data: dict | None = None) -> int | None:
@@ -178,6 +194,9 @@ def studies_for(rater_slug: str, cases: list[dict], modality: str | None = None)
     cap = quota(rater_slug, modality, data)
     if cap is not None:
         target = min(target, cap)
+    # A paused assignment still occupies its slot. Do not backfill it on login.
+    if modality == "mri" and PAUSED_MRI_STUDIES.intersection(data.get(rater_slug, [])):
+        return existing
     if len(existing) >= target:
         return existing
 
@@ -235,16 +254,25 @@ def studies_for(rater_slug: str, cases: list[dict], modality: str | None = None)
     return picked
 
 
+def _ordered_candidates(slug: str, study_id: str, group: list[dict]) -> list[dict]:
+    # Insert new reports without changing the relative order of previously rated candidates.
+    seed = int(hashlib.sha256(f"{slug}|{study_id}".encode()).hexdigest(), 16) % (2**32)
+    rng = random.Random(seed)
+    ordered = [c for c in group if not c.get("meta", {}).get("recovered")]
+    rng.shuffle(ordered)
+    for case in group:
+        if case.get("meta", {}).get("recovered"):
+            ordered.insert(rng.randrange(len(ordered) + 1), case)
+    return ordered
+
+
 def cases_for(rater_slug: str, cases: list[dict], modality: str | None = None) -> list[dict]:
     """Ordered case list for this rater: assigned studies in assignment order, each study's
     candidates in a per-rater deterministic shuffle."""
     groups = _by_study(cases)
     out: list[dict] = []
     for study_id in studies_for(rater_slug, cases, modality):
-        cands = list(groups[study_id])
-        seed = int(hashlib.sha256(f"{rater_slug}|{study_id}".encode()).hexdigest(), 16) % (2**32)
-        random.Random(seed).shuffle(cands)
-        out.extend(cands)
+        out.extend(_ordered_candidates(rater_slug, study_id, groups[study_id]))
     return out
 
 
@@ -273,11 +301,8 @@ def preview_cases(modality: str, cases: list[dict], rater_slug: str | None = Non
 
     out: list[dict] = []
     for study_id in study_ids:
-        cands = list(groups[study_id])
-        if slug:                                  # same shuffle the rater sees
-            seed = int(hashlib.sha256(f"{slug}|{study_id}".encode()).hexdigest(), 16) % (2**32)
-            random.Random(seed).shuffle(cands)
-        out.extend(cands)
+        group = groups[study_id]
+        out.extend(_ordered_candidates(slug, study_id, group) if slug else group)
     return slug, out
 
 

@@ -20,7 +20,9 @@ from __future__ import annotations
 
 import json
 
-from config import CASES_PATH, EXAMPLE_CASES_PATH, MODALITIES
+from recovery import load_additions
+
+from config import CASES_PATH, EXAMPLE_CASES_PATH, MODALITIES, PAUSED_MRI_STUDIES
 
 
 def _load(path):
@@ -38,6 +40,11 @@ elif EXAMPLE_CASES_PATH.exists():
     USING_EXAMPLE = True
 else:
     POOL_META, CASES, USING_EXAMPLE = {}, [], True
+
+# Filter before loading supplements so a recovered candidate cannot restore a paused study.
+CASES = [c for c in CASES if c["study_id"] not in PAUSED_MRI_STUDIES]
+RECOVERED = load_additions(CASES_PATH, CASES) if CASES_PATH.exists() else []
+CASES.extend(RECOVERED)
 
 _DEFAULT_MODALITY = next(iter(MODALITIES))
 for _c in CASES:
